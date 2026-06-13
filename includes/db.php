@@ -2,8 +2,8 @@
 
 $conn = mysqli_connect(
     "localhost",
-    "nextaskuser",
-    "1234",
+    "nextask_user",
+    "nextask123",
     "nextask"
 );
 
