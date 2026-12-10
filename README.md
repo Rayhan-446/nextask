@@ -1,301 +1,172 @@
 # NexTask
 
-NexTask is a task management web application developed for Cybersecurity Lab purposes.  
-The project intentionally contains vulnerabilities for educational and penetration testing practice.
+NexTask is a task management web application I built for my Cybersecurity Lab at Bangladesh University of Business and Technology. Users can register, sign in, create tasks with due dates, and see their own tasks on a dashboard. I made the application deliberately vulnerable so I could study how common web security flaws arise in an app I had built myself.
 
----
+> **Educational use only.** Run NexTask in an isolated local lab with disposable accounts and test data. Keep it off public servers.
 
-# Features
+## Features
 
-- User Registration & Login
-- Dashboard
-- Task Management
-- Task Assignment
-- Task Status Tracking
-- Admin Panel
-- Vulnerability Testing Environment
+- User registration, login, and logout
+- Dashboard with task counts and recent tasks
+- Task creation and a task list for each signed-in user
+- Due dates and a dashboard summary based on those dates
+- A deliberately vulnerable environment for studying web application security
 
----
+## What I learned from the security assessment
 
-# Technologies Used
+In my lab report, I traced each finding from the application behavior back to the code that caused it. I learned to check how the server handles database input, what the browser renders, and how the application verifies the intent of a signed-in user.
 
-- PHP
+| Finding | What I learned | How I would mitigate it |
+| --- | --- | --- |
+| **SQL injection (SQLi)** | When user input is assembled into a SQL statement, it can change what the database executes. The impact depends in part on the permissions of the database account. | Use prepared statements with bound parameters for all user input. Validate fields on the server and grant the application account only the database permissions it needs. |
+| **Cross-site scripting (XSS)** | Reflected XSS comes from input returned in a response. Stored XSS can persist in saved content and affect people who view it later. Both showed me to check where the app displays untrusted content. | Encode output for the context where it appears, such as HTML text or an attribute. Add a restrictive Content Security Policy as another layer of defense. |
+| **Cross-site request forgery (CSRF)** | A browser can attach a session cookie to a request the user never intended to make. A valid session establishes who is signed in, while account changes also need protection against unwanted requests. | Validate an anti-CSRF token on state-changing requests, set an appropriate `SameSite` cookie policy, and require re-authentication for sensitive account changes. |
+
+The assessment also taught me to use PHP’s `password_hash()` and `password_verify()` for password storage and verification. I would apply these controls across the app and retest the signup, login, and task flows after making changes. The repository contains the lab version. The mitigations above describe the hardening work proposed in the assessment.
+
+## Technologies used
+
+- PHP with MySQLi
 - MariaDB / MySQL
 - Apache2
-- HTML
-- CSS
-- JavaScript
-- Kali Linux
+- HTML, CSS, and JavaScript
+- Kali Linux for the lab environment
 
----
+## Requirements
 
-# Requirements
-
-Install the following before running the project:
-
-- Apache2
-- PHP
-- MariaDB/MySQL
+- Apache2 and PHP with the MySQLi extension (`php-mysql` on Debian/Kali)
+- MariaDB or MySQL running locally
 - Git
 
----
+The Apache paths and service commands below are for a Debian-based lab machine using MariaDB.
 
-# Installation Guide
+## Installation guide
 
----
-
-## 1. Clone Repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/Rayhan-446/nextask.git
+cd nextask
 ```
 
----
+### 2. Copy the application to Apache’s document root
 
-## 2. Move Project to Apache Directory
+Run these commands from the cloned repository. They keep the Git checkout and database dump outside the web root.
 
 ```bash
-sudo mv nextask /var/www/html/
+sudo install -d /var/www/html/nextask/includes
+sudo install -m 644 ./*.php /var/www/html/nextask/
+sudo install -m 644 includes/db.php /var/www/html/nextask/includes/db.php
 ```
 
----
-
-## 3. Start Apache and MariaDB
-
-Start services:
+### 3. Start Apache and MariaDB
 
 ```bash
-sudo systemctl start apache2
-sudo systemctl start mariadb
+sudo systemctl start apache2 mariadb
+sudo systemctl status apache2 mariadb
 ```
 
-Enable services:
+To have the services start when the lab VM boots, run `sudo systemctl enable apache2 mariadb`.
 
-```bash
-sudo systemctl enable apache2
-sudo systemctl enable mariadb
-```
+## Database setup
 
-Check status:
-
-```bash
-sudo systemctl status apache2
-sudo systemctl status mariadb
-```
-
----
-
-# Complete Database Setup
-
----
-
-## 4. Login to MariaDB
+### 4. Open the database console
 
 ```bash
 sudo mysql
 ```
 
----
+### 5. Create the database and tables
 
-## 5. Create Database
-
-```sql
-CREATE DATABASE nextask;
-```
-
-Check database list:
+The schema below matches the login, registration, and task queries in the repository. It starts with empty tables so you can register a new lab account.
 
 ```sql
-SHOW DATABASES;
-```
-
----
-
-## 6. Use Database
-
-```sql
+CREATE DATABASE nextask CHARACTER SET utf8mb4;
 USE nextask;
-```
 
----
-
-## 7. Create Users Table
-
-```sql
 CREATE TABLE users (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     full_name VARCHAR(100),
-    username VARCHAR(50) UNIQUE,
     email VARCHAR(100),
-    password VARCHAR(255),
-    role ENUM('admin', 'user') DEFAULT 'user',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    password VARCHAR(255)
 );
-```
 
----
-
-## 8. Create Tasks Table
-
-```sql
 CREATE TABLE tasks (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(255),
     description TEXT,
-    assigned_to INT,
-    status ENUM('Pending', 'In Progress', 'Completed') DEFAULT 'Pending',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (assigned_to) REFERENCES users(id)
+    due_date DATE,
+    user_id INT
 );
 ```
 
----
+The [short import guide](SETUP.md) describes the bundled MariaDB dump, which replaces the application tables and imports sample rows. Use the empty schema above for a fresh lab setup.
 
-## 9. Insert Default Admin Account
+### 6. Create a local database account and verify the tables
 
-```sql
-INSERT INTO users (full_name, username, email, password, role)
-VALUES (
-    'Administrator',
-    'admin',
-    'admin@nextask.com',
-    MD5('admin123'),
-    'admin'
-);
-```
-
----
-
-## 10. Verify Tables
+Choose a local database password and use the same value in the PHP connection settings.
 
 ```sql
+CREATE USER 'nextask_user'@'localhost' IDENTIFIED BY 'replace-with-your-local-password';
+GRANT SELECT, INSERT ON nextask.* TO 'nextask_user'@'localhost';
+
 SHOW TABLES;
+SELECT COUNT(*) AS users_count FROM users;
+SELECT COUNT(*) AS tasks_count FROM tasks;
+EXIT;
 ```
 
----
+## Database configuration
 
-## 11. Check Table Data
-
-```sql
-SELECT * FROM users;
-SELECT * FROM tasks;
-```
-
----
-
-## 12. Exit MariaDB
-
-```sql
-exit;
-```
-
----
-
-# Database Configuration
-
-Edit database connection file:
+Edit the connection file Apache uses.
 
 ```bash
-nano /var/www/html/nextask/includes/db.php
+sudo nano /var/www/html/nextask/includes/db.php
 ```
-
-Example database configuration:
 
 ```php
 <?php
 
-$host = "localhost";
-$user = "root";
-$password = "";
-$database = "nextask";
+$conn = mysqli_connect(
+    'localhost',
+    'nextask_user',
+    'replace-with-your-local-password',
+    'nextask'
+);
 
-$conn = new mysqli($host, $user, $password, $database);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+if (!$conn) {
+    die('Database connection failed.');
 }
-
-?>
 ```
 
----
+## Set permissions
 
-# Set Permissions
+On Debian/Kali, allow Apache’s `www-data` group to read the connection file.
 
 ```bash
-sudo chmod -R 755 /var/www/html/nextask
+sudo chown root:www-data /var/www/html/nextask/includes/db.php
+sudo chmod 640 /var/www/html/nextask/includes/db.php
 ```
 
----
+## Open the project and sign in
 
-# Open Project
+1. Visit `http://localhost/nextask/` in your lab VM.
+2. Register a disposable lab account and sign in with its email address.
+3. Create a task with a due date. Check that it appears in your task list and on the dashboard.
 
-Visit in browser:
+The original lab guide included a seeded admin account. The current checkout uses email login and gives accounts the same task screens.
 
-```text
-http://localhost/nextask
-```
+## GitHub upload guide
 
----
-
-# Default Admin Login
-
-```text
-Username: admin
-Password: admin123
-```
-
----
-
-# GitHub Upload Guide
-
-Initialize git:
+The cloned repository already has its GitHub remote configured. To save and push a README update, run these commands from the clone using an account with write access.
 
 ```bash
-git init
+git add README.md
+git commit -m "Update NexTask README"
+git push origin main
 ```
 
-Add files:
-
-```bash
-git add .
-```
-
-Commit project:
-
-```bash
-git commit -m "Initial commit"
-```
-
-Connect GitHub repository:
-
-```bash
-git remote add origin https://github.com/Rayhan-446/nextask.git
-```
-
-Rename branch:
-
-```bash
-git branch -M main
-```
-
-Push project:
-
-```bash
-git push -u origin main
-```
-
----
-
-# Educational Warning
-
-This project intentionally contains vulnerabilities for cybersecurity learning purposes.
-
-Do NOT deploy this project on a public production server.
-
----
-
-# Author
+## Author
 
 Rayhan  
 CSE Student  
